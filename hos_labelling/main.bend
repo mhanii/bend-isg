@@ -191,16 +191,16 @@ def adv(gs: GS) -> GS:
     case GS{g, s}:
       step(gen(g), s)
 
+def fin.c(s: St) -> Cn:
+  match s:
+    case St{r, c}:
+      c
+
 # the terminal weekly rest closes the log
 def fin(gs: GS) -> Cn:
   match gs:
     case GS{g, s}:
       fin.c(rec(2, 2700, s))
-
-def fin.c(s: St) -> Cn:
-  match s:
-    case St{r, c}:
-      c
 
 # one driver: a flat loop over k generated events
 def drive(k: Nat, gs: GS) -> Cn:
@@ -212,7 +212,7 @@ def drive(k: Nat, gs: GS) -> Cn:
 
 def driver(+d: U32) -> Cn:
   +z = {0 : U32}
-  st = St{R{z, z, z, z, z, z, z, z}, Cn{z, z, z, z, z, z, z, z, z, z, z}}
+  st = {St{R{z, z, z, z, z, z, z, z}, Cn{z, z, z, z, z, z, z, z, z, z, z}} : St}
   drive(events(), GS{G{z, z, z, hsh(U32.inc(d))}, st})
 
 def cmerge(a: Cn, b: Cn) -> Cn:
