@@ -74,4 +74,4 @@ for each workload:
 - its speedup lines, versus Python and versus C 1 thread.
 
 Then add one paragraph comparing them with the predicted ranges in README §3
-and the 4-vCPU sandbox run in README §4. Commit `results/` logs only if asked.
+and the 4-vCPU sandbox run (both in README §3). Commit `results/` logs only if asked.
