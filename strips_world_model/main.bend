@@ -164,8 +164,10 @@ def mnew(k: Nat) -> Ml:
 def upd(+k: Nat, ml: Ml, +s: U32, +s2: U32) -> Ml:
   match k ml:
     case 0n MCon{pr, ad, de, rest}:
-      MCon{U32.and(pr, s), U32.or(ad, U32.and(s2, U32.not(s))),
-        U32.or(de, U32.and(s, U32.not(s2))), rest}
+      +np = U32.and(pr, s)
+      +na = U32.or(ad, U32.and(s2, U32.not(s)))
+      +nd = U32.or(de, U32.and(s, U32.not(s2)))
+      MCon{np, na, nd, rest}
     case 1n+p MCon{pr, ad, de, rest}:
       MCon{pr, ad, de, upd(p, rest, s, s2)}
     case _ MNil{}:
@@ -214,9 +216,9 @@ def vstep(+lp: U32, la: U32, +ld: U32, +tp: U32, tad: U32, +s: U32,
       +l = Bool.to_u32(U32.is_eq(U32.and(s, lp), lp))
       +nt = U32.or(U32.and(s, U32.not(tp)), tad)
       +nl = U32.or(U32.and(s, U32.not(ld)), la)
-      V{U32.add(am, U32.xor(t, l)),
-        U32.add(em, U32.and(U32.and(t, l), Bool.to_u32(U32.is_ne(nt, nl)))),
-        U32.add(ta, t)}
+      +x = U32.add(am, U32.xor(t, l))
+      +y = U32.add(em, U32.and(U32.and(t, l), Bool.to_u32(U32.is_ne(nt, nl))))
+      V{x, y, U32.add(ta, t)}
 
 # one state against every learned entry (entry a = action a)
 def vact(ml: Ml, +a: U32, +s: U32, acc: V) -> V:

@@ -1,132 +1,128 @@
-# Symbolic planning on GPUs with Bend: ideas from the Granada planning group
+# Symbolic planning with and without Bend: the Granada planning group, no LLMs
 
-This repo ports the compute-heavy symbolic parts of the recent papers by Juan
-Fernández-Olivares, Pablo Mesejo, Carlos Núñez-Molina and Israel Puerta-Merino
-(University of Granada; Núñez-Molina is now also at RWTH Aachen) to
-[Bend 2](https://github.com/bendlang/bend). Bend 2 is a pure, affine,
-dependently typed language that compiles to C, so it runs across CPU threads
-and, through `f!(x)` calls, on CUDA/Metal GPUs.
+This repo takes the **non-LLM** research of Juan Fernández-Olivares and his
+group (University of Granada: Carlos Núñez-Molina, Pablo Mesejo, Raúl Pérez,
+Ignacio Vellido, Israel Puerta-Merino) and benchmarks the compute-heavy part of
+each paper in two ways:
+- **without Bend**: pure Python (how research pipelines are usually glued
+  together), C with 1 thread, and C with OpenMP;
+- **with Bend 2** ([bendlang/bend](https://github.com/bendlang/bend)): one CPU
+  thread, all CPU threads, and the GPU.
 
-Each program comes with:
-- a `main.c` twin (single thread / OpenMP),
-- a pure-Python `ref.py`,
-- the exact output line every version must print.
-
-`./run_bench.sh` on the GPU machine runs and checks all of them.
+Every version must print the same output line, and `run_bench.sh` checks it.
 
 > **Status: the Bend code has never been compiled.** In the session that wrote
-> it, the sandbox blocked running the Bend toolchain. The C and Python twins
-> were built and run, and they match bit for bit (outputs below). The Bend
-> files follow the idioms in Bend's own `bench/runtime/*` (bool-helper matches,
-> `+` reusable binders, parallel lets, one bang), but expect a round of
-> compiler-error fixes on first build. `run_bench.sh` saves the build log in
-> `results/`.
+> it, the sandbox blocked running the Bend toolchain. All Python and C versions
+> were run, and they agree bit for bit. The Bend files mirror the C line by line
+> and follow the idioms of Bend's own `bench/runtime/*`, but expect a round of
+> compiler-error fixes on the first build (logs go to `results/`).
 
-## 1. The research
+## 1. Fernández-Olivares' non-LLM papers
 
-| Paper | Authors | Date / venue | Core computation |
+| Paper | Venue | Idea | Here |
 |---|---|---|---|
-| **Automated planning instance generation with neuro-symbolic AI** (NeSIG; [arXiv 2301.10280](https://arxiv.org/abs/2301.10280)) | Núñez-Molina, Mesejo, Fernández-Olivares | *Artificial Intelligence* 2026 (online 1 Mar 2026), journal version of the ECAI-24 paper | An RL generator builds PDDL problems. Its reward is validity, diversity and **difficulty = the search effort of a planner on each generated problem**. Generated problems were 15.5x harder (geometric mean) than domain-specific generators. |
-| **Towards a General Framework for HTN Modeling with LLMs** (L2HP; [arXiv 2511.18165](https://arxiv.org/abs/2511.18165)) | Puerta-Merino, Núñez-Molina, Mesejo, Fernández-Olivares | Nov 2025, ICAPS-25 LM4Plan + HPlan workshops | An LLM generates HTN models (an L2P extension). On PlanBench, parsing success is ~36% for both PDDL and HTN, but syntactic validity is 1% for HTN vs 20% for PDDL. |
-| **A Roadmap to Guide the Integration of LLMs in Hierarchical Planning** ([arXiv 2501.08068](https://arxiv.org/abs/2501.08068)) | same four | Jan 2025, AAAI-25 workshop "Planning in the Era of LLMs" | A taxonomy of where LLMs fit in the HTN life cycle, plus a benchmark on the IPC-2023 total-order track. The LLM planner baseline gets 3% correct plans and 0 correct decompositions. |
-| **From Next Token Prediction to (STRIPS) World Models** ([arXiv 2509.13389](https://arxiv.org/abs/2509.13389), v7 May 2026) | Núñez-Molina, Gómez, Geffner | 2025–26 | Transformers learn STRIPS action models from traces. Correctness is **checked exactly over exponentially many states** and used by off-the-shelf planners. |
-| On Using Admissible Bounds for Learning Forward Search Heuristics ([2308.11905](https://arxiv.org/abs/2308.11905)) | Núñez-Molina, Asai, Mesejo, Fernández-Olivares | 2023 | Learns heuristics from **optimal-cost labels h\*** and admissible bounds. Producing those labels means many optimal searches. |
-| Older: [review of symbolic/subsymbolic/hybrid sequential decision making](https://arxiv.org/abs/2304.10590), [unified SDM framework](https://arxiv.org/abs/2310.02167), [goal selection with DQN](https://arxiv.org/abs/2406.14779) | | 2020–2024 | |
+| **Driver Activity Recognition by Means of Temporal HTN Planning**, Fernández-Olivares & Pérez | [ICAPS 2020](https://ojs.aaai.org/index.php/ICAPS/article/view/6683) | Turns the EU driving-time law (Reg. 561/2006) into a "HoS tree". This is an attribute grammar compiled to a temporal HTN domain. An HTN planner then parses a tachograph log to label every activity and spot infractions. | **`hos_labelling/`** |
+| **Discovering and Explaining Driver Behaviour under HoS Regulations**, Vellido, Fdez-Olivares & Pérez | [arXiv 2301.05082](https://arxiv.org/abs/2301.05082) (2023), after Vellido-Expósito et al. 2022 | Same labelling at fleet level (290 drivers, two weeks each), plus infraction explanation and driver clustering. | **`hos_labelling/`** (fleet-scale labelling) |
+| **Addressing HTN Planning with Blind Depth First Search** (SIADEX), Fernández-Olivares, Vellido & Castillo | IPC 2020 HTN track | A SHOP-style blind DFS HTN planner over HPDL. It is the planner behind the HoS work. | Covered by the HoS recogniser (see the note below) |
+| **Automated planning instance generation with neuro-symbolic AI** (NeSIG), Núñez-Molina, Mesejo & Fernández-Olivares | [*Artificial Intelligence* 2026](https://doi.org/10.1016/j.artint.2025.104471) / [arXiv 2301.10280](https://arxiv.org/abs/2301.10280) | An RL generator of PDDL problems. Its reward is difficulty: a planner's search effort on every generated problem. | **`nesig_difficulty/`** |
+| **On Using Admissible Bounds for Learning Forward Search Heuristics**, Núñez-Molina, Asai, Mesejo & Fernández-Olivares | [arXiv 2308.11905](https://arxiv.org/abs/2308.11905) | Learns heuristics using h\* labels with admissible lower bounds. The labels come from many optimal searches. | **`nesig_difficulty/`** (it outputs h\* for every problem) |
+| **Learning Numerical Action Models from Noisy Input Data** (PlanMiner-N), Segura-Muros, Fernández-Olivares & Pérez | [arXiv 2111.04997](https://arxiv.org/abs/2111.04997) | Learns planning action models from traces. | **`strips_world_model/`** (the symbolic, propositional core) |
+| Learning to Select Goals with Deep-Q Learning, Núñez-Molina, Fernández-Olivares & Pérez | [arXiv 2406.14779](https://arxiv.org/abs/2406.14779) | A neural subgoal selector before a planner, tested in a video game. | Not ported: the cost is neural-net training |
+| Review of symbolic, subsymbolic and hybrid sequential decision making (ACM CSUR 2024); unified SDM framework (2023) | | Surveys / theory | — |
 
-Puerta-Merino also has [LLM Reasoner and Automated Planner: a new NPC approach](https://arxiv.org/abs/2501.10106) (with Sabater-Mir, Jan 2025). The name is Carlos Núñez-Molina, not "Carla".
+Related, without Fernández-Olivares: [From Next Token Prediction to (STRIPS)
+World Models](https://arxiv.org/abs/2509.13389) (Núñez-Molina, Gómez, Geffner,
+2025–26). It checks learned STRIPS models exactly over exponentially many
+states, which is the verification half of `strips_world_model/`.
 
-## 2. What was implemented, and why these two
+Left out on purpose: L2HP ([2511.18165](https://arxiv.org/abs/2511.18165)) and
+the HTN-LLM Roadmap ([2501.08068](https://arxiv.org/abs/2501.08068)). Their cost
+is LLM calls.
 
-Bend wins on large, independent, purely symbolic workloads. Two of the group's
-ideas have exactly that inner loop:
+**Note on HTN.** The HoS papers parse logs with a general temporal HTN planner
+(SIADEX, DFS with backtracking). `hos_labelling/` recognises the same grammar
+with a deterministic left-to-right automaton, one per driver. That is the
+fastest correct algorithm for this grammar, and it is the same in every
+language here. The with/without-Bend comparison is therefore fair, but it is
+**not** a measurement of SIADEX itself.
 
-### `nesig_difficulty/`: NeSIG's difficulty reward, plus h\* labels
-- 2^16 = 65,536 generated Blocksworld problems with 7 blocks. Each is a random
-  walk of 30 moves from all-on-table, and its goal is 14 more moves.
-- Each problem is solved optimally by IDA* with the admissible
-  misplaced-blocks heuristic.
-- Outputs per problem:
-  - optimal length: the h\* label of the admissible-bounds paper;
-  - total IDA* nodes: NeSIG's difficulty signal.
-- Problems are forked as a balanced tree: one leaf per problem, joined by a sum,
-  max and checksum.
-- This is the step NeSIG repeats for every generated batch during RL training.
-- Expected output:
-  `problems=65536 sum_len=286585 sum_nodes=98674466 max_nodes=1094532 chk=3752752350`
+## 2. The three workloads
 
-### `strips_world_model/`: learn a STRIPS model from traces and verify it on every state
-- 256 random-walk traces in the true 4-block Blocksworld (25 fluents in one
-  U32, 32 ground actions).
-- A symbolic learner (pre = ∩ of pre-states, add/del = ∪ of the deltas) runs at
-  the leaves and merges up the tree.
-- Then an **exact** check over all 2^25 states x 32 actions (1.07 billion
-  state-action pairs), counting applicability and effect mismatches. This is the
-  "evaluated exactly" methodology of the world-models paper.
-- It is pure bit arithmetic in flat loops, the shape Bend's GPU backend is fast at.
-- Expected output (enough data: the model is recovered exactly):
-  `traces=256 steps=40 seen=32 exact=32 app_mismatch=0 eff_mismatch=0 true_app=234881024`
-- With only 16 traces of 20 steps it is
-  `seen=30 exact=17 app_mismatch=66060288`, a learning curve you can sweep.
+### `hos_labelling/`: fleet-scale tachograph labelling (Fernández-Olivares et al.)
+- 262,144 drivers × 400 events each, about 105 million activities. The paper's
+  dataset was 290 drivers; this is "every truck of a large fleet operator".
+- Each log is synthesised by a seeded behaviour model, because real logs are
+  proprietary.
+- Each event is labelled against the HoS tree:
+  - normal (≤ 9 h) or extended (≤ 10 h) driving day;
+  - split breaks (15 + 30 min);
+  - reduced daily rests and weekly rests;
+  - infractions: more than 4.5 h of driving without a qualifying break, a day
+    over 10 h, more than 2 extended days a week, more than 3 reduced rests a
+    week, a week over 56 h.
+- In Bend, the recogniser is branch-free (every decision is a 0/1 word), with
+  one flat loop per driver.
 
-### Not ported: the HTN/LLM papers (L2HP, Roadmap)
-Their cost is dominated by LLM calls. The symbolic side (parsing, PANDA-style
-planning and validation of a few hundred generated models) takes seconds, so a
-GPU port would buy nothing measurable. The useful Bend angle there is **laws**:
-a `LAWS.bend` stating "every primitive plan this decomposition yields is
-executable" could act as a checker for LLM-generated HTN models. That is a
-research idea, not a speed-up, so it is left as future work.
+### `nesig_difficulty/`: NeSIG's difficulty reward and h\* labels
+- 65,536 generated 7-block Blocksworld problems, each solved optimally by IDA*.
+- Outputs per problem: node count (difficulty) and optimal length (h\*).
 
-## 3. Expected gain
+### `strips_world_model/`: action-model learning plus exact verification
+- 256 random-walk traces, with a set-intersection learner (PlanMiner's
+  propositional core).
+- Then an exact check of the learned model on all 2^25 states × 32 actions.
 
-Measured in this sandbox (4 vCPU Xeon @ 2.1 GHz, no GPU):
+## 3. Results without Bend (measured) and with Bend (predicted)
 
-| Workload | Python (ref.py) | C, 1 thread | C, 4 threads |
-|---|---|---|---|
-| NeSIG, 65,536 problems | ≈ 65 s (1.02 s per 1,024 problems, x64) | 1.09 s | 0.35 s |
-| World-model check, 2^25 x 32 | ≈ 240 s (0.465 s per 2^16 states, x512) | 5.5 s | 1.9 s |
+**Measured** in the sandbox (4 vCPU Xeon @ 2.1 GHz). Python times for full sizes
+are extrapolated from a scaled run (`--quick`); a plain `./run_bench.sh` times
+them in full.
 
-The Bend columns below are **predictions**, not measurements. They apply the
-ratios in Bend's own pinned benchmarks (`bench/runtime/_pin_/apple_m4*.txt`)
-to the C numbers:
-- Bend 1 thread ≈ 1.1–1.5x the time of C 1 thread.
-- Bend all-cores ≈ 0.6–0.85 × cores times faster than that.
-- On the GPU, divergent search (their `queens`) runs **2–3x slower** than
-  all-cores CPU, while uniform bit work (`merkle`, `nbody`, `mandelbrot`) runs
-  **6–14x faster**.
-
-The predictions assume a typical rental: 16+ vCPUs and one RTX 4090-class GPU.
-
-| Workload | Bend SEQ | Bend PAR-CPU | Bend GPU | Expected gain |
+| Workload | Python | C, 1 thread | C, 4 threads | C 1T vs Python |
 |---|---|---|---|---|
-| NeSIG difficulty (divergent IDA*) | 1.2–1.6 s | 0.10–0.15 s | 0.3–0.5 s (slower than CPU) | **~10x vs C 1 thread, ~400–650x vs the Python pipeline**, from multicore. **Run it with `--gpu off`.** |
-| World-model exact check (uniform bits) | 6–8 s | 0.5–0.8 s | 0.05–0.15 s | **~40–100x vs C 1 thread, ~2,000–4,000x vs Python**, on the GPU. |
+| HoS labelling, 262k drivers | ≈ 173 s | 1.55 s | 0.44 s | 111x |
+| NeSIG IDA*, 65k problems | ≈ 93 s | 1.18 s | 0.27 s | 79x |
+| World-model check, 2^25 × 32 | ≈ 273 s | 4.96 s | 1.51 s | 55x |
 
-Caveats:
-- Bend's repo pins Apple M4 runs only; there are no CUDA numbers.
-- On CUDA, data built on the host faults across PCIe on first touch. Here the
-  learned model is 32 entries, so this should not matter.
-- If the GPU result for the world-model check lands outside the predicted range,
-  that is the interesting finding.
+**Predicted for Bend** on a typical rental (16+ vCPUs, RTX 4090-class GPU).
+These scale the measured C times by the ratios in Bend's pinned benchmarks
+(Apple M4 / M4 Max; Bend publishes no CUDA pins):
 
-## 4. Running on the GPU machine
+| Workload | Bend 1 thread | Bend 16 threads | Bend GPU | Best Bend vs Python | Best Bend vs C 1 thread |
+|---|---|---|---|---|---|
+| HoS labelling | 2–5 s (one small record allocated per event) | 0.2–0.5 s | 0.05–0.3 s | **~600–3,000x** | **~5–30x** |
+| NeSIG IDA* (divergent search) | 1.3–1.8 s | 0.10–0.15 s | 0.3–0.5 s (slower: run on CPU) | **~600–900x** | **~8–12x** |
+| World-model check (uniform bits) | 6–8 s | 0.5–0.8 s | 0.05–0.15 s | **~2,000–5,000x** | **~35–100x** |
+
+Where the numbers come from (Bend's `bench/runtime/_pin_`):
+- Bend 1 thread runs at 1.1–1.5x the time of C on similar code (bfs, nbody,
+  queens, merkle).
+- All-cores CPU gives 6–12x over 1 thread.
+- On the GPU, divergent search (`queens`) is 2–3x slower than all-cores CPU;
+  uniform flat loops (`gameoflife`, `mandelbrot`, `nbody`, `merkle`) are 6–14x
+  faster.
+- HoS sits between the two: its loop is flat and branch-free, but it allocates
+  per event, so its GPU range is wide.
+
+The interesting result on the GPU box is where each workload actually lands
+inside, or outside, these ranges.
+
+## 4. Running it
 
 ```bash
-curl -fsSL https://bend-lang.com/install.sh | sh   # Bend 2
-# needs clang >= 19 for `!` GPU calls, CUDA 12/13, OpenMP, python3
-git clone <this repo> && cd bend-isg
-./run_bench.sh            # or: ./run_bench.sh nesig | ./run_bench.sh wm
+curl -fsSL https://bend-lang.com/install.sh | sh   # Bend 2 (needs clang >= 19, CUDA 12/13)
+./run_bench.sh                 # everything, full-size Python (several minutes)
+./run_bench.sh --quick         # extrapolate Python from a scaled run
+./run_bench.sh hos             # one workload: hos | nesig | wm
 ```
 
-Each line prints the median of 3 runs and **OK/FAIL** against the expected
-output. The log goes to `results/`.
-- Bend modes:
-  - SEQ-CPU: `+RTS --threads 1 --gpu off`
-  - PAR-CPU: `+RTS --threads N --gpu off`
-  - GPU: the default.
-- To change sizes, edit the config defs at the top of each `main.bend` (they are
-  documented there) and pass the same numbers to `main.c` / `ref.py`. The
-  Python and C versions take them as arguments: `D N K1 K2` and `DT STEPS DV SB`.
+Each line prints the median time, then **OK/FAIL** against the expected output.
+Each section ends with a speedup table versus Python and versus C 1 thread.
+Logs go to `results/`.
 
-If the Bend build fails, the log in `results/*_build.log` shows the error.
-Paste it back and fix it from there. The C twin defines the intended
-semantics line by line.
+Sizes are config defs at the top of each `main.bend`, documented there with
+their expected outputs. `main.c` and `ref.py` take the same numbers as
+arguments.
+
+If a Bend build fails, send me `results/<name>_build.log`. The C twin defines
+the intended semantics line by line.
