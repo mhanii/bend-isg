@@ -11,11 +11,11 @@ each paper in two ways:
 
 Every version must print the same output line, and `run_bench.sh` checks it.
 
-> **Status: the Bend code has never been compiled.** In the session that wrote
-> it, the sandbox blocked running the Bend toolchain. All Python and C versions
-> were run, and they agree bit for bit. The Bend files mirror the C line by line
-> and follow the idioms of Bend's own `bench/runtime/*`, but expect a round of
-> compiler-error fixes on the first build (logs go to `results/`).
+> **Status: all three Bend programs compile and run, and every version prints
+> the identical, correct output.** Python, C and Bend were all measured on a
+> 4-vCPU sandbox with no GPU (results in §3). The GPU rows are still to be
+> measured on a CUDA machine. **Claude Code on that machine: follow
+> [`CLAUDE.md`](CLAUDE.md).**
 
 ## 1. Fernández-Olivares' non-LLM papers
 
@@ -72,40 +72,51 @@ language here. The with/without-Bend comparison is therefore fair, but it is
   propositional core).
 - Then an exact check of the learned model on all 2^25 states × 32 actions.
 
-## 3. Results without Bend (measured) and with Bend (predicted)
+## 3. Results with and without Bend
 
-**Measured** in the sandbox (4 vCPU Xeon @ 2.1 GHz). Python times for full sizes
-are extrapolated from a scaled run (`--quick`); a plain `./run_bench.sh` times
-them in full.
+### Measured: 4 vCPU Intel Xeon @ 2.1 GHz, no GPU (2026-11-28)
 
-| Workload | Python | C, 1 thread | C, 4 threads | C 1T vs Python |
-|---|---|---|---|---|
-| HoS labelling, 262k drivers | ≈ 173 s | 1.55 s | 0.44 s | 111x |
-| NeSIG IDA*, 65k problems | ≈ 93 s | 1.18 s | 0.27 s | 79x |
-| World-model check, 2^25 × 32 | ≈ 273 s | 4.96 s | 1.51 s | 55x |
+Full sizes, median of 3 runs (Python: 1 run), every row printed the expected
+output (OK). Bend 2 from `bendlang/bend` at commit of 2026-11-24, clang 18.
 
-**Predicted for Bend** on a typical rental (16+ vCPUs, RTX 4090-class GPU).
-These scale the measured C times by the ratios in Bend's pinned benchmarks
-(Apple M4 / M4 Max; Bend publishes no CUDA pins):
-
-| Workload | Bend 1 thread | Bend 16 threads | Bend GPU | Best Bend vs Python | Best Bend vs C 1 thread |
+| Workload | Python | C 1 thread | C 4 threads | Bend 1 thread | Bend 4 threads |
 |---|---|---|---|---|---|
-| HoS labelling | 2–5 s (one small record allocated per event) | 0.2–0.5 s | 0.05–0.3 s | **~600–3,000x** | **~5–30x** |
-| NeSIG IDA* (divergent search) | 1.3–1.8 s | 0.10–0.15 s | 0.3–0.5 s (slower: run on CPU) | **~600–900x** | **~8–12x** |
-| World-model check (uniform bits) | 6–8 s | 0.5–0.8 s | 0.05–0.15 s | **~2,000–5,000x** | **~35–100x** |
+| HoS labelling, 262k drivers × 401 events | 173.9 s | 1.58 s | 0.47 s | 2.72 s | 0.72 s |
+| NeSIG IDA*, 65,536 problems | 102.7 s | 1.13 s | 0.30 s | 2.12 s | 0.47 s |
+| World model, 2^25 states × 32 actions | 188.0 s | 4.79 s | 1.44 s | 6.07 s | 1.64 s |
 
-Where the numbers come from (Bend's `bench/runtime/_pin_`):
-- Bend 1 thread runs at 1.1–1.5x the time of C on similar code (bfs, nbody,
-  queens, merkle).
-- All-cores CPU gives 6–12x over 1 thread.
-- On the GPU, divergent search (`queens`) is 2–3x slower than all-cores CPU;
-  uniform flat loops (`gameoflife`, `mandelbrot`, `nbody`, `merkle`) are 6–14x
-  faster.
-- HoS sits between the two: its loop is flat and branch-free, but it allocates
-  per event, so its GPU range is wide.
+Speedups (higher is better):
 
-The interesting result on the GPU box is where each workload actually lands
-inside, or outside, these ranges.
+| Workload | Bend 4T vs Python | Bend 4T vs Bend 1T | Bend 1T vs C 1T | Bend 4T vs C 4T |
+|---|---|---|---|---|
+| HoS labelling | **241x** | 3.8x | 0.58x | 0.65x |
+| NeSIG IDA* | **216x** | 4.5x | 0.53x | 0.64x |
+| World model | **115x** | 3.7x | 0.79x | 0.88x |
+
+What this says:
+- **Without Bend vs with Bend, from Python:** Bend gives 115–241x on 4 cores
+  with no threads, locks or kernels written. It scales near-linearly with cores
+  (3.7–4.5x on 4).
+- **Against hand-written C**, Bend is 1.3–1.9x slower on one core and 1.1–1.6x
+  slower on all cores. Its advantage over C is the GPU path, from the same
+  source.
+- The `run_bench.sh` "GPU" row on this machine was the CPU fallback (no CUDA
+  toolkit). Its times (0.85 / 0.47 / 1.52 s) equal PAR-CPU and are not GPU
+  numbers.
+
+### Predicted for the GPU machine
+
+On a typical rental (16+ vCPUs, RTX 4090-class GPU), scaling the measured runs
+by core count and by the GPU/CPU ratios in Bend's pinned benchmarks
+(`bench/runtime/_pin_`):
+- GPU is 2–3x slower than all-cores CPU for divergent search (`queens`);
+- GPU is 6–14x faster for uniform flat loops (`gameoflife`, `nbody`, `merkle`).
+
+| Workload | Bend 16 threads | Bend GPU | Expected best |
+|---|---|---|---|
+| HoS labelling | 0.2–0.3 s | 0.05–0.3 s (uncertain: allocates per event) | ~600–3,000x vs Python |
+| NeSIG IDA* | 0.12–0.15 s | 0.3–0.5 s (**expected slower**) | CPU: ~700–850x vs Python |
+| World model | 0.4–0.5 s | 0.05–0.15 s | GPU: ~1,200–3,700x vs Python, ~30–100x vs C 1T |
 
 ## 4. Running it
 
@@ -124,5 +135,6 @@ Sizes are config defs at the top of each `main.bend`, documented there with
 their expected outputs. `main.c` and `ref.py` take the same numbers as
 arguments.
 
-If a Bend build fails, send me `results/<name>_build.log`. The C twin defines
-the intended semantics line by line.
+Without a `bend` install, a checkout works through a wrapper:
+`printf '#!/bin/sh\nexec bun /path/to/bend/bend2/main.ts "$@"\n' > ~/bin/bend`.
+That is how the sandbox run above was made.

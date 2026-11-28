@@ -61,7 +61,8 @@ bend_runs() {
   if bend main.bend -o "$OUT/${name}_bend" >"$OUT/${name}_build.log" 2>&1; then
     t b1 "Bend SEQ-CPU (1 thread)" 3 "$want" "$OUT/${name}_bend" +RTS --threads 1 --gpu off
     t bN "Bend PAR-CPU ($THREADS threads)" 3 "$want" "$OUT/${name}_bend" +RTS --threads "$THREADS" --gpu off
-    t bG "Bend PAR-GPU" 3 "$want" "$OUT/${name}_bend"
+    local gl="Bend PAR-GPU"; command -v nvidia-smi >/dev/null || gl="Bend \"GPU\" (no GPU: CPU fallback)"
+    t bG "$gl" 3 "$want" "$OUT/${name}_bend"
   else
     say "  Bend build FAILED, see $OUT/${name}_build.log"
     tail -n 20 "$OUT/${name}_build.log" | sed 's/^/    /' | tee -a "$LOG"
@@ -71,7 +72,7 @@ bend_runs() {
 say "host=$(hostname) cpus=$THREADS date=$(date -Is)"
 say "cpu: $(lscpu | sed -n 's/^Model name: *//p' | head -1)"
 command -v nvidia-smi >/dev/null && say "gpu: $(nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader)"
-say "bend: $(command -v bend >/dev/null && bend --version 2>&1 | head -1 || echo 'NOT INSTALLED')"
+say "bend: $(command -v bend || echo 'NOT INSTALLED')"
 say "clang: $(clang --version 2>/dev/null | head -1)"
 say ""
 
